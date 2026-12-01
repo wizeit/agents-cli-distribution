@@ -28,12 +28,15 @@ trap cleanup EXIT
 gh release download "$tag" --dir "$published_directory"
 node scripts/verify-release.mjs "$published_directory" --version "$version" >/dev/null
 
-mapfile -t release_tags < <(
-  gh release list --limit 100 --json tagName,isDraft,isPrerelease \
-    --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' |
-    grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
-    sort -Vu
+latest_tag=$(
+  gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
+    --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+    awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' |
+    sort -Vu |
+    tail -n 1
 )
-if test "${#release_tags[@]}" -gt 0; then
-  gh release edit "${release_tags[-1]}" --latest
+if [[ -z "$latest_tag" ]]; then
+  echo "No stable release tag found after bundle verification" >&2
+  exit 1
 fi
+gh release edit "$latest_tag" --latest
